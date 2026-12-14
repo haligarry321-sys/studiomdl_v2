@@ -1,0 +1,48 @@
+name: Compilar Lefsito
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  compilar:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descargar compilador libre
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 2.0.0 -R REDxEYE/studiomdl_v2 -D tool
+          cd tool
+          ls -la
+          for f in *.zip; do [ -f "$f" ] && unzip -o "$f" -d "${f%.zip}"; done
+          for f in *.tar.* *.tgz; do [ -f "$f" ] && tar -xf "$f"; done
+          find . -type f
+
+      - name: Compilar y empaquetar
+        run: |
+          unzip -o lefsito_ellis_rig_v3.zip -d mod
+          SMDL="$(find "$PWD/tool" -type f -iname '*studiomdl*.exe' | head -n 1)"
+          [ -n "$SMDL" ] || { echo "No se encontro el compilador para Windows"; find tool -type f; exit 1; }
+          ROOT="$(cygpath -m "$PWD")"
+          mkdir -p game
+          printf '"GameInfo"\n{\n game "lefsito"\n FileSystem\n {\n  SteamAppId 550\n  SearchPaths\n  {\n   Game |gameinfo_path|.\n  }\n }\n}\n' > game/gameinfo.txt
+          "$SMDL" -game "$ROOT/game" -nop4 "$ROOT/mod/compilar/ellis.qc" 2>&1 | tee log.txt
+          test -f game/models/survivors/survivor_mechanic.mdl
+          mkdir -p mod/addon/models/survivors
+          cp game/models/survivors/survivor_mechanic.* mod/addon/models/survivors/
+          pip install vpk
+          python -c "import vpk; vpk.new('mod/addon').save('lefsito.vpk')"
+          ls -la mod/addon/models/survivors lefsito.vpk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lefsito
+          path: |
+            lefsito.vpk
+            log.txt
